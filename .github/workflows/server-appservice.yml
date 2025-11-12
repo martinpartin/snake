@@ -1,0 +1,44 @@
+name: Deploy SnakeServer (Azure App Service)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'SnakeServer/**'
+      - 'SnakeShared/**'
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    env:
+  DOTNET_VERSION: '8.0.x'
+      PROJECT_PATH: SnakeServer/SnakeServer.csproj
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+  - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+  - name: Restore dependencies
+        run: dotnet restore $PROJECT_PATH
+
+      - name: Build
+        run: dotnet build $PROJECT_PATH -c Release --no-restore
+
+      - name: Publish
+        run: dotnet publish $PROJECT_PATH -c Release -o publish --no-build
+
+      - name: Deploy to App Service
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ secrets_AZURE_APP_NAME }} # e.g. snake-server-xyz
+          publish-profile: ${{ secrets.AZURE_APP_PUBLISH_PROFILE }}
+          package: publish
+
+# Required secrets:
+#   AZURE_APP_PUBLISH_PROFILE : XML publish profile from Azure Portal (WebApp -> Get Publish Profile)
+#   secrets_AZURE_APP_NAME (optional) or hardcode app-name above.

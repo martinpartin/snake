@@ -1,0 +1,75 @@
+@page "/multi"
+@using Microsoft.AspNetCore.SignalR.Client
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@using SnakeShared
+
+<h3>Multiplayer Snake</h3>
+<div class="mb-2">
+    <input placeholder="Name" @bind="PlayerName" class="form-control form-control-sm" style="max-width:180px;display:inline-block" />
+    <input placeholder="Game ID" @bind="GameId" class="form-control form-control-sm ms-2" style="max-width:140px;display:inline-block" />
+    <button class="btn btn-sm btn-success ms-2" @onclick="Join" disabled="@(IsConnected)">Join</button>
+    <button class="btn btn-sm btn-secondary ms-2" @onclick="Leave" disabled="@(!IsConnected)">Leave</button>
+</div>
+<canvas id="multicanvas" width="600" height="600" style="border:1px solid #444;background:#111"></canvas>
+@if(State is not null)
+{
+    <p class="mt-2">Players: @string.Join(", ", State.Players.Values.Select(p => $"{p.Name}{(p.Alive?"":"(X)")}:{p.Score}({ShortId(p.ConnectionId)})"))</p>
+    @if(!State.Running){<div class="alert alert-info p-1 mt-1">Finished – @(State.Players.Values.OrderByDescending(x=>x.Score).FirstOrDefault()?.Name) wins!</div>}
+}
+
+@code {
+    string PlayerName = "P1";
+    string GameId = "demo";
+    HubConnection? _conn;
+    GameState? State;
+    bool IsConnected => _conn?.State == HubConnectionState.Connected;
+    private string ShortId(string id) => string.IsNullOrEmpty(id) ? "" : id.Substring(0, Math.Min(5,id.Length));
+
+    private async Task Join(){
+        if(IsConnected) return;
+        var serverUrl = GetServerBase();
+        _conn = new HubConnectionBuilder()
+            .WithUrl(serverUrl + "/snakehub")
+            .WithAutomaticReconnect()
+            .Build();
+        _conn.On<GameState>("State", g => {
+            State = g;
+            JS.InvokeVoidAsync("multiDraw", g.Width, g.Height, g.Players, g.Food, g.Running);
+            InvokeAsync(StateHasChanged);
+        });
+        await _conn.StartAsync();
+        await _conn.InvokeAsync("JoinGame", GameId, PlayerName);
+        await JS.InvokeVoidAsync("multiInputInit", DotNetObjectReference.Create(this));
+    }
+
+    private async Task Leave(){
+        if(_conn != null){
+            await _conn.DisposeAsync();
+            _conn = null;
+            State = null;
+        }
+    }
+
+    [JSInvokable]
+    public async Task Dir(string d){
+        if(_conn != null && IsConnected){
+            await _conn.InvokeAsync("ChangeDirection", GameId, d);
+        }
+    }
+
+    private string GetServerBase(){
+        // Attempt override via query ?server=URL
+        var uri = new Uri(Nav.Uri);
+        var q = System.Web.HttpUtility.ParseQueryString(uri.Query);
+        var overrideUrl = q.Get("server");
+        if(!string.IsNullOrWhiteSpace(overrideUrl)) return overrideUrl.TrimEnd('/');
+        // In production (Static Web App) we can set a build-time constant for server host.
+        // Replace below with your Azure WebApp host name when deployed.
+#if DEBUG
+        return "http://localhost:5081"; // dev server port
+#else
+        return "https://snake-server-xyz.azurewebsites.net"; // TODO: change to actual WebApp name
+#endif
+    }
+}
