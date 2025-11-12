@@ -1,0 +1,72 @@
+﻿@page "/"
+@using Microsoft.AspNetCore.Components.Web
+
+@* Removed PageTitle to avoid component resolution issue *@
+
+<div class="container mt-3">
+	<h1>Snake <small class="text-muted" style="font-size:0.6em">Score: @Engine.Score | Speed: @(Engine.SpeedMs)ms</small></h1>
+	<div class="mb-2">
+		<button class="btn btn-sm btn-primary me-2" @onclick="Restart" disabled="@(Engine.IsAlive)">Restart</button>
+		<span class="text-secondary">Use arrow keys (↑ ↓ ← →). Eat food, don't crash!</span>
+	</div>
+	<canvas id="game" width="480" height="480" tabindex="0" style="outline:none;border:1px solid #444;border-radius:4px;background:#111"></canvas>
+	@if(!Engine.IsAlive)
+	{
+		<div class="alert alert-danger mt-3">Game Over – Final score: @Engine.Score</div>
+	}
+</div>
+
+@code {
+	private SnakeGame.Game.SnakeEngine Engine = new();
+	private System.Timers.Timer? _timer;
+	[Inject] IJSRuntime JS { get; set; } = default!;
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (!firstRender) return;
+		// Setup keyboard input binding
+		JS.InvokeVoidAsync("snakeInit", DotNetObjectReference.Create(this));
+		StartTimer();
+	}
+
+	private void StartTimer()
+	{
+		_timer?.Stop();
+		_timer = new System.Timers.Timer(Engine.SpeedMs);
+		_timer.Elapsed += (_, __) => Tick();
+		_timer.AutoReset = true;
+		_timer.Start();
+	}
+
+	private void Tick()
+	{
+		var aliveBefore = Engine.IsAlive;
+		var alive = Engine.Tick();
+		// adjust speed if changed
+		if (aliveBefore && Engine.IsAlive && _timer != null && Math.Abs(_timer.Interval - Engine.SpeedMs) > 0.1)
+		{
+			_timer.Interval = Engine.SpeedMs;
+		}
+		InvokeAsync(async () =>
+		{
+			await JS.InvokeVoidAsync("snakeDraw", Engine.GridWidth, Engine.GridHeight, Engine.Snake, Engine.Food, Engine.IsAlive);
+			StateHasChanged();
+		});
+	}
+
+	private void Restart()
+	{
+		Engine.Restart();
+		StartTimer();
+		StateHasChanged();
+	}
+
+	[JSInvokable]
+	public void SetDirection(string dir)
+	{
+		if(Enum.TryParse<SnakeGame.Game.Direction>(dir, out var d))
+		{
+			Engine.SetDirection(d);
+		}
+	}
+}
