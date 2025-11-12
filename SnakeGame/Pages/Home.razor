@@ -1,72 +1,336 @@
 ﻿@page "/"
 @using Microsoft.AspNetCore.Components.Web
+@using SnakeGame.Game
 
-@* Removed PageTitle to avoid component resolution issue *@
+<div class="container-fluid mt-3">
+    <div class="row">
+        <!-- Game Area -->
+        <div class="col-lg-8">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h1 class="mb-0">🐍 Elite Snake</h1>
+                <div class="game-stats">
+                    <div class="row text-center">
+                        <div class="col">
+                            <div class="stat-box">
+                                <div class="stat-value">@Engine.Score</div>
+                                <div class="stat-label">Score</div>
+                            </div>
+                        </div>
+                        <div class="col">
+                            <div class="stat-box">
+                                <div class="stat-value">@Engine.Level</div>
+                                <div class="stat-label">Level</div>
+                            </div>
+                        </div>
+                        <div class="col">
+                            <div class="stat-box">
+                                <div class="stat-value">@(Engine.SpeedMs)ms</div>
+                                <div class="stat-label">Speed</div>
+                            </div>
+                        </div>
+                        @if (Engine.CurrentMode == GameMode.TimeAttack)
+                        {
+                            <div class="col">
+                                <div class="stat-box">
+                                    <div class="stat-value">@((Engine.TimeRemaining / 60).ToString("F1"))s</div>
+                                    <div class="stat-label">Time</div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
 
-<div class="container mt-3">
-	<h1>Snake <small class="text-muted" style="font-size:0.6em">Score: @Engine.Score | Speed: @(Engine.SpeedMs)ms</small></h1>
-	<div class="mb-2">
-		<button class="btn btn-sm btn-primary me-2" @onclick="Restart" disabled="@(Engine.IsAlive)">Restart</button>
-		<span class="text-secondary">Use arrow keys (↑ ↓ ← →). Eat food, don't crash!</span>
-	</div>
-	<canvas id="game" width="480" height="480" tabindex="0" style="outline:none;border:1px solid #444;border-radius:4px;background:#111"></canvas>
-	@if(!Engine.IsAlive)
-	{
-		<div class="alert alert-danger mt-3">Game Over – Final score: @Engine.Score</div>
-	}
+            <!-- Game Controls -->
+            <div class="mb-3">
+                <div class="btn-group me-3" role="group">
+                    <button class="btn btn-success" @onclick="Restart" disabled="@Engine.IsAlive">
+                        @if (Engine.IsAlive) { <span>🎮 Playing</span> } else { <span>🔄 Restart</span> }
+                    </button>
+                    <button class="btn btn-outline-secondary" @onclick="ToggleSound">
+                        @if (soundEnabled) { <span>🔊</span> } else { <span>🔇</span> }
+                    </button>
+                </div>
+
+                <div class="btn-group" role="group">
+                    <input type="radio" class="btn-check" name="gameMode" id="classic" @onchange="@(() => SetGameMode(GameMode.Classic))" checked="@(Engine.CurrentMode == GameMode.Classic)">
+                    <label class="btn btn-outline-primary" for="classic">Classic</label>
+
+                    <input type="radio" class="btn-check" name="gameMode" id="challenge" @onchange="@(() => SetGameMode(GameMode.Challenge))" checked="@(Engine.CurrentMode == GameMode.Challenge)">
+                    <label class="btn btn-outline-warning" for="challenge">Challenge</label>
+
+                    <input type="radio" class="btn-check" name="gameMode" id="timeattack" @onchange="@(() => SetGameMode(GameMode.TimeAttack))" checked="@(Engine.CurrentMode == GameMode.TimeAttack)">
+                    <label class="btn btn-outline-danger" for="timeattack">Time Attack</label>
+                </div>
+            </div>
+
+            <!-- Active Effects Display -->
+            @if (!string.IsNullOrEmpty(Engine.GetActiveEffectsText()))
+            {
+                <div class="alert alert-info mb-3">
+                    <strong>Active Effects:</strong> @Engine.GetActiveEffectsText()
+                </div>
+            }
+
+            <!-- Game Canvas -->
+            <div class="game-container mb-3">
+                <canvas id="game" width="600" height="600" tabindex="0" class="game-canvas"></canvas>
+                @if (!Engine.IsAlive && !showingHighScoreEntry)
+                {
+                    <div class="game-overlay">
+                        <div class="game-over-panel">
+                            <h2>🎮 Game Over!</h2>
+                            <p class="final-score">Final Score: <strong>@Engine.Score</strong></p>
+                            <p class="level-reached">Level Reached: <strong>@Engine.Level</strong></p>
+                            @if (isNewHighScore)
+                            {
+                                <div class="alert alert-success">🏆 New High Score!</div>
+                                <div class="mb-3">
+                                    <input @bind="playerName" placeholder="Enter your name" class="form-control" />
+                                    <button class="btn btn-primary mt-2" @onclick="SaveHighScore">Save Score</button>
+                                </div>
+                            }
+                            <button class="btn btn-success" @onclick="Restart">Play Again</button>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <!-- Instructions -->
+            <div class="instructions">
+                <h5>🎮 Controls & Power-ups</h5>
+                <div class="row">
+                    <div class="col-md-6">
+                        <strong>Controls:</strong>
+                        <ul class="list-unstyled">
+                            <li>🔽 Arrow Keys - Move</li>
+                            <li>🔄 Space - Restart</li>
+                            <li>🔊 M - Toggle Sound</li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6">
+                        <strong>Power-ups:</strong>
+                        <ul class="list-unstyled">
+                            <li>🟦 Speed Boost</li>
+                            <li>🟪 Slow Motion</li>
+                            <li>🟨 Invincibility</li>
+                            <li>🟧 Double Points</li>
+                            <li>🩷 Shrink Snake</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Sidebar -->
+        <div class="col-lg-4">
+            <!-- High Scores -->
+            <div class="high-scores-panel">
+                <h4>🏆 High Scores</h4>
+                <div class="btn-group btn-group-sm mb-3" role="group">
+                    <button class="btn @(selectedScoreMode == GameMode.Classic ? "btn-primary" : "btn-outline-primary")" 
+                            @onclick="@(() => LoadHighScores(GameMode.Classic))">Classic</button>
+                    <button class="btn @(selectedScoreMode == GameMode.Challenge ? "btn-warning" : "btn-outline-warning")" 
+                            @onclick="@(() => LoadHighScores(GameMode.Challenge))">Challenge</button>
+                    <button class="btn @(selectedScoreMode == GameMode.TimeAttack ? "btn-danger" : "btn-outline-danger")" 
+                            @onclick="@(() => LoadHighScores(GameMode.TimeAttack))">Time Attack</button>
+                </div>
+
+                <div class="high-scores-list">
+                    @if (highScores.Any())
+                    {
+                        @for (int i = 0; i < highScores.Count; i++)
+                        {
+                            var score = highScores[i];
+                            var rank = i + 1;
+                            <div class="score-entry @(rank <= 3 ? $"rank-{rank}" : "")">
+                                <div class="rank">#@rank</div>
+                                <div class="score-details">
+                                    <div class="player-name">@score.PlayerName</div>
+                                    <div class="score-info">
+                                        <span class="score">@score.Score pts</span>
+                                        <span class="level">L@score.Level</span>
+                                        <span class="date">@score.FormattedDate</span>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <div class="no-scores">No high scores yet. Be the first!</div>
+                    }
+                </div>
+
+                <button class="btn btn-outline-danger btn-sm mt-3" @onclick="ClearHighScores">Clear Scores</button>
+            </div>
+
+            <!-- Game Info -->
+            <div class="game-info-panel mt-4">
+                <h5>🎯 Game Modes</h5>
+                <div class="mode-description">
+                    <strong>Classic:</strong> Traditional snake gameplay with power-ups and obstacles.
+                </div>
+                <div class="mode-description">
+                    <strong>Challenge:</strong> More obstacles and faster difficulty progression.
+                </div>
+                <div class="mode-description">
+                    <strong>Time Attack:</strong> Race against the clock to get the highest score!
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
 
 @code {
-	private SnakeGame.Game.SnakeEngine Engine = new();
-	private System.Timers.Timer? _timer;
-	[Inject] IJSRuntime JS { get; set; } = default!;
+    private SnakeEngine Engine = new();
+    private System.Timers.Timer? _timer;
+    private List<HighScoreEntry> highScores = new();
+    private GameMode selectedScoreMode = GameMode.Classic;
+    private bool soundEnabled = true;
+    private bool isNewHighScore = false;
+    private bool showingHighScoreEntry = false;
+    private string playerName = "";
+    private int lastParticleEffect = 0;
 
-	protected override void OnAfterRender(bool firstRender)
-	{
-		if (!firstRender) return;
-		// Setup keyboard input binding
-		JS.InvokeVoidAsync("snakeInit", DotNetObjectReference.Create(this));
-		StartTimer();
-	}
+    [Inject] IJSRuntime JS { get; set; } = default!;
+    [Inject] HighScoreService HighScoreService { get; set; } = default!;
 
-	private void StartTimer()
-	{
-		_timer?.Stop();
-		_timer = new System.Timers.Timer(Engine.SpeedMs);
-		_timer.Elapsed += (_, __) => Tick();
-		_timer.AutoReset = true;
-		_timer.Start();
-	}
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        
+        // Setup keyboard input binding
+        await JS.InvokeVoidAsync("snakeInit", DotNetObjectReference.Create(this));
+        StartTimer();
+        await LoadHighScores(GameMode.Classic);
+    }
 
-	private void Tick()
-	{
-		var aliveBefore = Engine.IsAlive;
-		var alive = Engine.Tick();
-		// adjust speed if changed
-		if (aliveBefore && Engine.IsAlive && _timer != null && Math.Abs(_timer.Interval - Engine.SpeedMs) > 0.1)
-		{
-			_timer.Interval = Engine.SpeedMs;
-		}
-		InvokeAsync(async () =>
-		{
-			await JS.InvokeVoidAsync("snakeDraw", Engine.GridWidth, Engine.GridHeight, Engine.Snake, Engine.Food, Engine.IsAlive);
-			StateHasChanged();
-		});
-	}
+    private void StartTimer()
+    {
+        _timer?.Stop();
+        _timer = new System.Timers.Timer(Engine.SpeedMs);
+        _timer.Elapsed += (_, __) => Tick();
+        _timer.AutoReset = true;
+        _timer.Start();
+    }
 
-	private void Restart()
-	{
-		Engine.Restart();
-		StartTimer();
-		StateHasChanged();
-	}
+    private void Tick()
+    {
+        var aliveBefore = Engine.IsAlive;
+        var particleEffectBefore = Engine.ParticleEffects;
+        
+        var alive = Engine.Tick();
+        
+        // adjust speed if changed
+        if (aliveBefore && Engine.IsAlive && _timer != null && Math.Abs(_timer.Interval - Engine.SpeedMs) > 0.1)
+        {
+            _timer.Interval = Engine.SpeedMs;
+        }
 
-	[JSInvokable]
-	public void SetDirection(string dir)
-	{
-		if(Enum.TryParse<SnakeGame.Game.Direction>(dir, out var d))
-		{
-			Engine.SetDirection(d);
-		}
-	}
+        // Check for game over and high score
+        if (aliveBefore && !Engine.IsAlive)
+        {
+            _ = CheckHighScore();
+        }
+
+        InvokeAsync(async () =>
+        {
+            var particleEffect = Engine.ParticleEffects != lastParticleEffect ? Engine.ParticleEffects : 0;
+            lastParticleEffect = Engine.ParticleEffects;
+            
+            await JS.InvokeVoidAsync("snakeDraw", 
+                Engine.GridWidth, Engine.GridHeight, Engine.Snake, Engine.Food, Engine.IsAlive,
+                Engine.PowerUps, Engine.Obstacles, Engine.IsInvincible, particleEffect);
+            StateHasChanged();
+        });
+    }
+
+    private async Task CheckHighScore()
+    {
+        isNewHighScore = await HighScoreService.IsHighScoreAsync(Engine.Score, Engine.CurrentMode);
+        if (isNewHighScore)
+        {
+            showingHighScoreEntry = true;
+        }
+    }
+
+    private async Task SaveHighScore()
+    {
+        if (!string.IsNullOrWhiteSpace(playerName))
+        {
+            var entry = new HighScoreEntry
+            {
+                PlayerName = playerName.Trim(),
+                Score = Engine.Score,
+                Level = Engine.Level,
+                Mode = Engine.CurrentMode,
+                Date = DateTime.Now
+            };
+            
+            await HighScoreService.SaveHighScoreAsync(entry);
+            await LoadHighScores(Engine.CurrentMode);
+            
+            playerName = "";
+            isNewHighScore = false;
+            showingHighScoreEntry = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadHighScores(GameMode mode)
+    {
+        selectedScoreMode = mode;
+        highScores = await HighScoreService.GetHighScoresAsync(mode);
+        StateHasChanged();
+    }
+
+    private async Task ClearHighScores()
+    {
+        await HighScoreService.ClearHighScoresAsync();
+        await LoadHighScores(selectedScoreMode);
+    }
+
+    private void SetGameMode(GameMode mode)
+    {
+        if (!Engine.IsAlive)
+        {
+            Engine.SetGameMode(mode);
+            StateHasChanged();
+        }
+    }
+
+    private async Task ToggleSound()
+    {
+        soundEnabled = !soundEnabled;
+        await JS.InvokeVoidAsync("eval", $"audioContext.enabled = {soundEnabled.ToString().ToLower()}");
+    }
+
+    private void Restart()
+    {
+        Engine.Restart();
+        StartTimer();
+        isNewHighScore = false;
+        showingHighScoreEntry = false;
+        lastParticleEffect = 0;
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void SetDirection(string dir)
+    {
+        if (Enum.TryParse<Direction>(dir, out var d))
+        {
+            Engine.SetDirection(d);
+        }
+    }
+
+    [JSInvokable]
+    public void RestartGame()
+    {
+        if (!Engine.IsAlive)
+        {
+            Restart();
+        }
+    }
 }
